@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import re
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.request import urlopen
@@ -19,9 +20,9 @@ ACTIONS = {
 }
 
 
-def realm(name: str, password: str, callback: str) -> dict:
+def realm(name: str, password: str, callback: str) -> dict[str, object]:
     split = name == "split"
-    config = {
+    config: dict[str, object] = {
         "realm": name,
         "enabled": True,
         "loginTheme": "keycloak-theme",
@@ -113,15 +114,26 @@ def realm(name: str, password: str, callback: str) -> dict:
     return config
 
 
-def ready(url: str, timeout: float = 180) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def status(url: str) -> int:
+    with urlopen(url, timeout=2) as response:
+        return int(response.status)
+
+
+def ready(
+    url: str,
+    timeout: float = 180,
+    request: Callable[[str], int] = status,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    deadline = clock() + timeout
+    while clock() < deadline:
         try:
-            with urlopen(url, timeout=2) as response:
-                if response.status == 200:
-                    return
+            if request(url) == 200:
+                return
         except OSError:
-            time.sleep(0.25)
+            pass
+        sleep(0.25)
     raise TimeoutError("Service did not become ready")
 
 
@@ -133,6 +145,32 @@ def imports(directory: Path, password: str, callback: str) -> None:
         path.chmod(0o644)
 
 
+def launch(
+    engine: str, name: str, jar: Path, fixtures: Path, imprint: str, privacy: str
+) -> list[str]:
+    return [
+        engine,
+        "run",
+        "-d",
+        "--rm",
+        "--name",
+        name,
+        "-p",
+        "127.0.0.1::8080",
+        "-v",
+        f"{jar}:/opt/keycloak/providers/keycloak-theme.jar:ro",
+        "-v",
+        f"{fixtures}:/opt/keycloak/data/import:ro",
+        "-e",
+        f"IMPRINT_URL={imprint}",
+        "-e",
+        f"PRIVACY_URL={privacy}",
+        IMAGE,
+        "start-dev",
+        "--import-realm",
+    ]
+
+
 @contextmanager
 def server(
     directory: Path,
@@ -140,6 +178,7 @@ def server(
     callback: str,
     imprint: str = "https://example.org/legal",
     privacy: str = "https://example.org/privacy",
+    engine: str = "docker",
 ) -> Iterator[str]:
     name = "theme-" + secrets.token_hex(6)
     fixtures = directory / "import"
@@ -148,37 +187,22 @@ def server(
     jar.chmod(0o644)
     try:
         subprocess.run(
-            [
-                "docker",
-                "run",
-                "-d",
-                "--rm",
-                "--name",
-                name,
-                "-p",
-                "127.0.0.1::8080",
-                "-v",
-                f"{jar}:/opt/keycloak/providers/keycloak-theme.jar:ro",
-                "-v",
-                f"{fixtures}:/opt/keycloak/data/import:ro",
-                "-e",
-                f"IMPRINT_URL={imprint}",
-                "-e",
-                f"PRIVACY_URL={privacy}",
-                IMAGE,
-                "start-dev",
-                "--import-realm",
-            ],
+            launch(engine, name, jar, fixtures, imprint, privacy),
             check=True,
+            timeout=300,
             stdout=subprocess.DEVNULL,
         )
-        port = (
-            subprocess.check_output(["docker", "port", name, "8080/tcp"], text=True)
-            .strip()
-            .split(":")[-1]
-        )
-        origin = "http://localhost:" + port
+        binding = subprocess.check_output([engine, "port", name, "8080/tcp"], text=True, timeout=10)
+        match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", binding.strip())
+        if not match or not 1 <= int(match[1]) <= 65535:
+            raise ValueError("Invalid container port binding")
+        origin = "http://localhost:" + match[1]
         ready(origin + "/realms/split")
         yield origin
     finally:
-        subprocess.run(["docker", "rm", "-f", name], check=False, stdout=subprocess.DEVNULL)
+        try:
+            subprocess.run(
+                [engine, "rm", "-f", name], check=True, timeout=30, stdout=subprocess.DEVNULL
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(f"Could not remove {name}: {exc}") from exc
