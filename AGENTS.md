@@ -4,12 +4,13 @@ The skills apply and are not repeated here.
 
 Ask the user by the skill `ask-user`: through the question tool, not as text at the end of a message. A run without a person returns the question and does not guess.
 
-Fill in one sentence about the repository. `CONCEPT.md` says what it does and what it leaves out.
+This repository builds a bilingual Keycloak login theme as a JAR and an image. `CONCEPT.md` says what it does and what it leaves out.
 
 ## Commands
 
 - `task setup`: install the pinned tools and switch on the git hooks.
 - `task check`: every check, in parallel. `task --list` names them, one `check:<name>` each.
+- `task build`: package the theme. `task image` builds the local image.
 - `task fmt`: format the Python code.
 - `task gitignore:sync`: render the managed region of the `.gitignore` again.
 

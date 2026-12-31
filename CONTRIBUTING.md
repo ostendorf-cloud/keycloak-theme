@@ -16,7 +16,7 @@ task check
 
 `task --list` names every check. CI runs one job per check, named like the check, and each job runs the task of that name. The `commit-signatures` job runs independently on every workflow run. The `affected` job selects the other checks by matching changed paths against `.github/affected-checks.json`. On pushes to `main` and release pull requests from `release-me/main` in this repository, `affected` selects all mapped checks. If `affected` fails, jobs ignore the path filter. Event conditions still apply. The `commit-signoff` and `commit-subjects` jobs run only on pull requests.
 
-Local checks work offline after setup. The subject and sign-off checks use `origin/main..HEAD` or all reachable commits if `origin/main` is absent. Set `BASE` and `HEAD` to check a different range. Both explicit refs must exist.
+The repository checks other than the image and browser checks work offline after setup. The subject and sign-off checks use `origin/main..HEAD` or all reachable commits if `origin/main` is absent. Set `BASE` and `HEAD` to check a different range. Both explicit refs must exist.
 
 On pull requests, `commit-signatures` uses the step's `GITHUB_TOKEN` with read access to contents and pull requests. It asks GitHub to verify every commit, including merges. Missing or stale evidence fails the check. Other events skip verification.
 
@@ -31,3 +31,14 @@ For each platform in the `github:ostendorf-cloud/scripts` section of `mise.lock`
 ## Commits and pull requests
 
 The rules are the skills `commit` and `pull-request`: Conventional Commit, signed, signed off, squash merge. The checks `commit-subjects`, `commit-signoff` and `commit-signatures` enforce the first three.
+
+## Theme development
+
+Use Linux amd64 with the shared libraries for Chrome, Docker with Buildx and a running daemon. Allow the initial tool, browser and container downloads. The browser check needs free loopback ports. It runs Chrome Headless Shell and ChromeDriver at the version in `mise.toml` against an isolated Keycloak container. Lighthouse inspects each active page without replaying form submissions.
+
+- `task build` needs only the pinned Python. It writes `dist/keycloak-theme.jar`.
+- `task image` builds `keycloak-theme:local` without pushing.
+- `task check:theme` checks the archive and compares the image contents with a fresh JAR.
+- `task check:browser` imports temporary realms and removes the server after the tests.
+
+When updating Keycloak, compare every override with the matching base template and check the vendor module path. Keep registration, password and passkey decisions in Keycloak. Check the reading order and status announcements with a screen reader separately from Lighthouse.

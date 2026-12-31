@@ -10,14 +10,20 @@ Operators of a Keycloak who want a plain sign-in page, and everybody who signs i
 
 ## What it does
 
-- It covers the login pages: user name or email address, password, passkey, one-time code, first setup, new password, errors and sign-out.
+- It covers the login pages: user name or email address, password, passkey, one-time code, one-time code setup, new password, profile update, sign-in choices, messages, errors, expired sessions and sign-out.
 - It names the app that the person continues to.
 - It has a light and a dark look and follows the device until the person chooses one.
 - It speaks English and German.
-- The name of the page and the links to the imprint and the privacy page come from the settings of the realm.
+- The realm supplies the page name. Two optional theme properties supply the legal links.
 
 ## What it does not do
 
 - No theme for the admin console, the account pages or the emails: Keycloak changes them often, and few people see them.
 - No sign-in logic of its own: Keycloak decides who gets in.
 - No requests to other hosts: fonts and icons are part of the theme.
+
+## Basics
+
+- Keycloak owns the forms, sessions and authentication decisions.
+- The theme inherits the base login pages. Its templates adapt the layout and load scripts from the same origin.
+- A release carries the same JAR as a download and as the only file in an image for two platforms.

@@ -1,32 +1,35 @@
 # SPDX-License-Identifier: Apache-2.0
-#
-# release-me opens and updates the release pull request. The merge of that pull request is the
-# approval: this workflow then tags the commit and creates the release. Nobody runs a release by
-# hand. A repository with images or a chart adds its publish jobs below the release job, and they
-# run only when the output `released` is `true`.
-#
-# Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a
-# GitHub App that is installed on this repository with write access to contents, pull requests
-# and issues. Set them on the organization, or on this repository to override the organization.
-# Without the variable the job is skipped, not failed.
 name: release
 
 on:
   push:
     branches: [main]
   pull_request:
-    types: [labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to retry
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# A label event has a group of its own, so it never cancels or displaces a publishing run.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && 'release-label' || 'release' }}
+  group: ${{ github.event_name == 'pull_request' && format('image-pr-{0}-{1}', github.event.number, github.event.action) || 'release' }}
   cancel-in-progress: false
 
 jobs:
+  build:
+    if: github.event_name == 'pull_request' && contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action)
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@c935c4ec955e2202c15557c7dbbbe9d82a40ad96 # v0.2.0
+    with:
+      images: >-
+        [{"name":"ghcr.io/ostendorf-cloud/keycloak-theme","context":".","file":"build/keycloak-theme/Containerfile"}]
+
   release:
+    # The release app creates the release only after a person merges its pull request.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # A label event only counts on a release pull request of this repository. The list is the
@@ -70,3 +73,118 @@ jobs:
         uses: ostendorf-cloud/release-me/action@2a683ddaad360e964727ca25edf0a9123dbeb007 # v0.8.0
         with:
           token: ${{ steps.app-token.outputs.token }}
+
+  source:
+    needs: release
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'push' && needs.release.result == 'success' && needs.release.outputs.released == 'true')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){2}(-[a-zA-Z0-9.-]+)?$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq -e --arg tag "$TAG" '
+              .tag_name == $tag and .draft == false and .author.login == "ostendorf-cloud-release[bot]"'
+          object=$(git show-ref --verify --hash "refs/tags/$TAG")
+          sha=$(git rev-parse --verify "$object^{commit}")
+          git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'tag=%s\nversion=%s\n' "$TAG" "${TAG#v}" >> "$GITHUB_OUTPUT"
+
+
+  asset:
+    needs: source
+    if: ${{ !cancelled() && needs.source.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: --locked
+      - run: task build
+      - name: Attach the JAR or verify the existing bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.source.outputs.tag }}
+        run: |
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          if grep -Fxq keycloak-theme.jar <<< "$assets"; then
+            gh release download "$TAG" -p keycloak-theme.jar -D "$RUNNER_TEMP"
+            cmp dist/keycloak-theme.jar "$RUNNER_TEMP/keycloak-theme.jar"
+          else
+            gh release upload "$TAG" dist/keycloak-theme.jar
+          fi
+
+  publish:
+    needs: [source, asset]
+    if: ${{ !cancelled() && needs.asset.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@c935c4ec955e2202c15557c7dbbbe9d82a40ad96 # v0.2.0
+    with:
+      ref: ${{ needs.source.outputs.sha }}
+      images: >-
+        [{"name":"ghcr.io/ostendorf-cloud/keycloak-theme","context":".","file":"build/keycloak-theme/Containerfile",
+          "args":"VERSION=${{ needs.source.outputs.version }}"}]
+      tags: '[${{ toJSON(needs.source.outputs.version) }}]'
+      publish: true
+
+  verify:
+    needs: [source, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: --locked
+      - name: Compare both platform files to the release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.source.outputs.tag }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          gh release download "$TAG" -p keycloak-theme.jar -D "$RUNNER_TEMP"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/ostendorf-cloud/keycloak-theme@$DIGEST"
+          docker buildx imagetools inspect "$image" --raw |
+            jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] |
+              sort == ["amd64","arm64"]'
+          for report in SBOM Provenance; do
+            docker buildx imagetools inspect "$image" --format "{{json .$report}}" |
+              jq -e '."linux/amd64" != null and ."linux/arm64" != null'
+          done
+          python scripts/check_image.py --asset "$RUNNER_TEMP/keycloak-theme.jar" \
+            --published "$image"
