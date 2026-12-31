@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+version: "3"
+
+tasks:
+  setup:
+    desc: Install the locked tools and switch on the git hooks
+    cmds:
+      - mise trust
+      - mise install --locked
+      - git config core.hooksPath hooks/git
+      - python scripts/setup_warn.py
+
+  check:
+    desc: Every check, in parallel
+    deps:
+      - check:actions-lint
+      - check:agents-md
+      - check:commit-signatures
+      - check:commit-signoff
+      - check:commit-subjects
+      - check:gitignore
+      - check:license-headers
+      - check:license-spdx
+      - check:renovate-config
+      - check:scripts-lint
+      - check:scripts-test
+      - check:spelling
+      - check:wording
+
+  check:actions-lint:
+    desc: The workflows are valid for actionlint, and their run blocks for shellcheck
+    cmds:
+      - actionlint
+
+  check:agents-md:
+    desc: The root has an AGENTS.md and a CLAUDE.md that is only @AGENTS.md, every CLAUDE.md has an AGENTS.md beside it and no AGENTS.md has more than 400 words
+    cmds:
+      - python scripts/check_agents_md.py
+
+  check:commit-signatures:
+    desc: GitHub reports every commit of the pull request as verified. Skipped outside a pull request
+    cmds:
+      - oc-checks commit-signatures
+
+  check:commit-signoff:
+    desc: Every commit of a range has a Signed-off-by line, from the first commit if origin/main is absent
+    env:
+      CHECK_BASE: '{{.BASE | default ""}}'
+      CHECK_HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - oc-checks commit-signoff ${CHECK_BASE:+--base "$CHECK_BASE"} --head "$CHECK_HEAD"
+
+  check:commit-subjects:
+    desc: Every commit of a range has a Conventional Commit subject, from the first commit if origin/main is absent
+    env:
+      CHECK_BASE: '{{.BASE | default ""}}'
+      CHECK_HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - oc-checks commit-subjects ${CHECK_BASE:+--base "$CHECK_BASE"} --head "$CHECK_HEAD"
+
+  check:gitignore:
+    desc: The .gitignore matches the stacks of its managed region
+    cmds:
+      - gitignore-sync check
+
+  check:license-headers:
+    desc: Every source file starts with an SPDX line. oc-checks reads exclusions from checks.toml
+    cmds:
+      - oc-checks license-headers
+
+  check:license-spdx:
+    desc: The SPDX identifier of every source file is the license in LICENSE
+    cmds:
+      - oc-checks license-spdx
+
+  check:renovate-config:
+    desc: renovate.json is valid JSON and its extends and patterns are well formed
+    cmds:
+      - python scripts/check_renovate_config.py
+
+  check:scripts-lint:
+    desc: Lint and format check of the Python code
+    cmds:
+      - ruff check .
+      - ruff format --check .
+
+  check:scripts-test:
+    desc: Unit tests of the scripts and the hooks
+    cmds:
+      - python -m unittest discover -s tests -p "test_*.py"
+
+  check:spelling:
+    desc: English text uses American spelling. Use spelling-ok with a reason or exclude paths in checks.toml
+    cmds:
+      - oc-checks spelling
+
+  check:wording:
+    desc: Check Markdown and locale prose. Use wording-ok with a reason or exclude paths in checks.toml
+    cmds:
+      - oc-checks wording
+
+  fmt:
+    desc: Format the Python code
+    cmds:
+      - ruff check --fix .
+      - ruff format .
+
+  fix:license-headers:
+    desc: Add the missing SPDX line to every source file, in the comment style of its type
+    cmds:
+      - oc-checks license-headers --fix
+
+  wordmark:
+    desc: Write the README wordmark files, for example task wordmark -- my-repo --out .github/assets
+    cmds:
+      - python scripts/wordmark.py {{.CLI_ARGS}}
+
+  gitignore:sync:
+    desc: Render the managed region of the .gitignore again
+    cmds:
+      - gitignore-sync sync
