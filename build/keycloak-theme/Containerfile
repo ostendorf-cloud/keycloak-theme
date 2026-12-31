@@ -7,10 +7,12 @@ COPY theme/ theme/
 RUN python scripts/package_theme.py /keycloak-theme.jar
 
 FROM scratch
+ARG REVISION
 ARG VERSION=local
 LABEL org.opencontainers.image.title="keycloak-theme" \
       org.opencontainers.image.source="https://github.com/ostendorf-cloud/keycloak-theme" \
       org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.revision=$REVISION \
       org.opencontainers.image.version=$VERSION
 COPY --from=build --chmod=0444 /keycloak-theme.jar /
 USER 65532:65532

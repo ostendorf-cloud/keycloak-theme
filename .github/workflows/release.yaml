@@ -23,10 +23,11 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'pull_request' && contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action)
-    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@c935c4ec955e2202c15557c7dbbbe9d82a40ad96 # v0.2.0
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image-build.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0
     with:
       images: >-
-        [{"name":"ghcr.io/ostendorf-cloud/keycloak-theme","context":".","file":"build/keycloak-theme/Containerfile"}]
+        [{"name":"ghcr.io/ostendorf-cloud/keycloak-theme","context":".","file":"build/keycloak-theme/Containerfile",
+          "args":"REVISION=${{ github.sha }}"}]
 
   release:
     # The release app creates the release only after a person merges its pull request.
@@ -145,12 +146,12 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@c935c4ec955e2202c15557c7dbbbe9d82a40ad96 # v0.2.0
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0
     with:
       ref: ${{ needs.source.outputs.sha }}
       images: >-
         [{"name":"ghcr.io/ostendorf-cloud/keycloak-theme","context":".","file":"build/keycloak-theme/Containerfile",
-          "args":"VERSION=${{ needs.source.outputs.version }}"}]
+          "args":"VERSION=${{ needs.source.outputs.version }}\nREVISION=${{ needs.source.outputs.sha }}"}]
       tags: '[${{ toJSON(needs.source.outputs.version) }}]'
       publish: true
 
