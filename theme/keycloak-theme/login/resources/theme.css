@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+@font-face {
+  font-family: Inter;
+  src: url(inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #0b0f14);
+  --text: light-dark(#0f172a, #e8edf2);
+  --muted: light-dark(#526077, #98a5b3);
+  --line: light-dark(#0f172a22, #ffffff1f);
+  --field: light-dark(#fff, #ffffff0a);
+  --action: light-dark(#0f172a, #fff);
+}
+[data-mode=light] { color-scheme: light }
+[data-mode=dark] { color-scheme: dark }
+* { box-sizing: border-box; margin: 0; min-width: 0 }
+body {
+  font: 14px/1.5 Inter, system-ui, sans-serif;
+  color: var(--text);
+  background: radial-gradient(900px 500px at 50% -10%, #3b82f61f, transparent) var(--bg);
+  display: grid;
+  grid-template-rows: 1fr auto;
+  place-items: center;
+  min-height: 100svh;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+header {
+  position: absolute;
+  inset: 20px 24px auto 32px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+strong { font-size: 16px; font-weight: 650; margin-inline-end: auto }
+header button, .locale {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: none;
+  padding: 0;
+}
+.locale select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+:lang(de) .locale span {
+  width: 20px;
+  height: 14px;
+  border-radius: 2px;
+  font-size: 0;
+  background: linear-gradient(black 33%, #d00 33% 67%, #ffce00 67%);
+}
+svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#appearance svg > * { display: none }
+[data-mode=light] .light, [data-mode=dark] .dark, [data-mode=system] .system { display: block !important }
+main, form, #kc-form-wrapper {
+  width: 100%;
+  display: grid;
+  gap: 18px;
+}
+main { max-width: 368px; padding-block: 56px }
+.intro { text-align: center; display: grid; gap: 4px; margin-bottom: 4px }
+h1 { font-size: 24px; letter-spacing: -.02em; font-weight: 650; line-height: 1.25 }
+p, footer, .divider { color: var(--muted) }
+.field { display: grid; gap: 6px }
+label { font-weight: 550 }
+input, button, select, textarea {
+  font: inherit;
+  color: inherit;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  padding: 0 12px;
+  background: var(--field);
+}
+input:not([type=checkbox],[type=radio]), button, textarea, select {
+  min-height: 42px;
+  width: 100%;
+}
+button, input:is([type=submit],[type=button]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-weight: 600;
+  background: transparent;
+  cursor: pointer;
+}
+input:is([type=submit],[type=button]) { background: var(--action); color: var(--bg) }
+.password { position: relative }
+.password input { padding-inline-end: 46px }
+[data-password-toggle] {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: 44px;
+  border: none;
+  color: var(--muted);
+}
+[data-password-toggle] i {
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: url(eye.svg) center/contain no-repeat;
+}
+.hidden-eye { transform: rotate(45deg) }
+.divider, footer { font-size: 13px; display: flex; gap: 12px; align-items: center }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line) }
+footer { gap: 20px; min-height: 1.5em }
+a { color: inherit }
+footer a { text-decoration: none }
+a:hover { text-decoration: underline }
+:focus-visible, .locale:focus-within { outline: 2px solid light-dark(#205dc3, #91bfff); outline-offset: 2px }
+.error, [role=alert].error { color: light-dark(#ac1631, #ff9aab) }
+#webauth, #authn_select, [hidden], .field:not(:has(input, a, button, select, textarea, label, .error)):empty,
+#kc-form-options:empty, .field:has(#kc-form-options):not(:has(input, a)) { display: none }
+@media (max-width: 700px) { body { padding: 20px } }
+main img { max-width: 100%; height: auto }
+#kc-totp-settings, #kc-totp-settings ul { padding-inline-start: 1.4em }
+#kc-totp-settings > li, #kc-info-message, #kc-logout-confirm, #kc-select-credential-form > div {
+  display: grid;
+  gap: 12px;
+  margin-block: 10px;
+}
+#kc-select-credential-form button { padding: 12px; text-align: start }
+#kc-logout-confirm h1, hr { display: none }
+@media (max-width: 340px) {
+  header { inset-inline: 12px }
+  strong { font-size: 13px }
+  main { padding-top: 80px }
+}
