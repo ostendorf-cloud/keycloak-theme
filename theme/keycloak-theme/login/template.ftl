@@ -26,7 +26,20 @@
   <strong>${brand}</strong>
   <#if realm.internationalizationEnabled && locale.supported?size gt 1>
     <label class="locale">
-      <span aria-hidden="true">${lang?upper_case}</span>
+      <svg class="flag" aria-hidden="true" focusable="false" viewBox="0 0 30 21" data-language="${lang}">
+        <#if lang?starts_with("de")>
+          <path fill="#000" d="M0 0h30v7H0z"/>
+          <path fill="#d00" d="M0 7h30v7H0z"/>
+          <path fill="#ffce00" d="M0 14h30v7H0z"/>
+        <#else>
+          <path fill="#fff" d="M0 0h30v21H0z"/>
+          <path fill="#b31942" d="M0 0h30v3H0zM0 6h30v3H0zM0 12h30v3H0zM0 18h30v3H0z"/>
+          <path fill="#0a3161" d="M0 0h14v11H0z"/>
+          <#list [3,7,11] as x><#list [3,8] as y>
+            <circle fill="#fff" cx="${x}" cy="${y}" r="1.2"/>
+          </#list></#list>
+        </#if>
+      </svg>
       <select aria-label="${msg('languages')}" id="language">
         <#list locale.supported as l>
           <option value="${l.url}" <#if l.label == locale.current>selected</#if>>${l.label}</option>

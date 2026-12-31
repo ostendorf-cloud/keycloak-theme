@@ -3,6 +3,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -37,106 +38,183 @@ def otp(secret: str, now: float) -> str:
 
 
 class Client(BaseHTTPRequestHandler):
-    def do_GET(self):
+    def do_GET(self) -> None:
         params = parse_qs(urlsplit(self.path).query)
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.end_headers()
         self.wfile.write(b"signed in" if "code" in params else b"signed out")
 
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
-def call(url: str, payload: dict | None = None, method: str | None = None):
+def mapping(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
+def string(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Expected a string")
+    return value
+
+
+def items(value: object) -> list[object]:
+    if not isinstance(value, list):
+        raise ValueError("Expected a list")
+    return value
+
+
+def call(url: str, payload: dict[str, object] | None = None, method: str | None = None) -> object:
     data = None if payload is None else json.dumps(payload).encode()
     request = Request(url, data, {"Content-Type": "application/json"}, method=method)
     try:
         with urlopen(request, timeout=30) as response:
-            return json.load(response)["value"]
+            return mapping(json.load(response))["value"]
     except HTTPError as exc:
-        reason = json.load(exc)["value"]["error"]
+        reason = string(mapping(mapping(json.load(exc))["value"])["error"])
         raise RuntimeError(f"WebDriver {reason}") from None
 
 
 class Browser:
-    def __init__(self, endpoint: str, binary: Path, origin: str, callback: str):
-        chrome = {"binary": str(binary), "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
+    def __init__(self, endpoint: str, binary: Path, origin: str, callback: str) -> None:
+        chrome = {
+            "binary": str(binary),
+            "args": [
+                "--headless=new",
+                "--window-size=1440,900",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+            ],
+        }
         caps = {
             "goog:chromeOptions": chrome,
             "goog:loggingPrefs": {"browser": "ALL", "performance": "ALL"},
             "unhandledPromptBehavior": "ignore",
         }
-        session = call(endpoint + "/session", {"capabilities": {"alwaysMatch": caps}})
-        self.url = endpoint + "/session/" + session["sessionId"]
-        self.debug = session["capabilities"]["goog:chromeOptions"]["debuggerAddress"]
+        session = mapping(call(endpoint + "/session", {"capabilities": {"alwaysMatch": caps}}))
+        self.url = endpoint + "/session/" + string(session["sessionId"])
+        self.debug = string(
+            mapping(mapping(session["capabilities"])["goog:chromeOptions"])["debuggerAddress"]
+        )
         self.origin = origin
         self.callback = callback
-        self.audited = set()
+        self.audited: set[str] = set()
 
-    def send(self, path, data=None):
+    def send(self, path: str, data: dict[str, object] | None = None) -> object:
         return call(self.url + "/" + path, data)
 
-    def js(self, script, *args):
+    def js(self, script: str, *args: object) -> object:
         return self.send("execute/sync", {"script": script, "args": list(args)})
 
-    def cdp(self, cmd, **params):
-        return self.send("goog/cdp/execute", {"cmd": cmd, "params": params})
+    def cdp(self, cmd: str, **params: object) -> dict[str, object]:
+        return mapping(self.send("goog/cdp/execute", {"cmd": cmd, "params": params}))
 
-    def visit(self, url):
+    def visit(self, url: str) -> None:
         self.send("url", {"url": url})
 
-    def wait(self, selector):
+    def wait(self, selector: str) -> None:
         for _ in range(80):
             if self.js("return !!document.querySelector(arguments[0])", selector):
                 return
             time.sleep(0.1)
         raise AssertionError(f"Missing {selector}")
 
-    def click(self, selector):
-        self.wait(selector)
-        self.js("document.querySelector(arguments[0]).click()", selector)
+    def zoom(self) -> None:
+        self.visit("chrome://settings/appearance")
+        self.js("chrome.settingsPrivate.setDefaultZoom(2)")
+        self.visit("about:blank")
+        for log in ("browser", "performance"):
+            self.send("log", {"type": log})
 
-    def type(self, selector, text):
-        self.wait(selector)
-        element = self.send("element", {"using": "css selector", "value": selector})
-        self.send(f"element/{next(iter(element.values()))}/value", {"text": text})
+    def key(self, value: str) -> None:
+        self.send(
+            "actions",
+            {
+                "actions": [
+                    {
+                        "type": "key",
+                        "id": "keyboard",
+                        "actions": [
+                            {"type": kind, "value": value} for kind in ("keyDown", "keyUp")
+                        ],
+                    }
+                ]
+            },
+        )
 
-    def logs(self):
-        for item in self.send("log", {"type": "browser"}):
+    def focus(self, selector: str) -> None:
+        self.wait(selector)
+        for _ in range(40):
+            if self.js("return document.activeElement.matches(arguments[0])", selector):
+                return
+            self.key("\ue004")
+        raise AssertionError(f"Unreachable by Tab: {selector}")
+
+    def activate(self, selector: str) -> None:
+        self.focus(selector)
+        self.key("\ue007")
+
+    def type(self, selector: str, text: str) -> None:
+        self.focus(selector)
+        element = mapping(self.send("element/active"))
+        identifier = string(element["element-6066-11e4-a52e-4f735466cecf"])
+        self.send(f"element/{identifier}/value", {"text": text})
+
+    def logs(self) -> None:
+        for entry in items(self.send("log", {"type": "browser"})):
+            item = mapping(entry)
             check(item["level"] != "SEVERE" or item["source"] == "network", "Script or CSP error")
-        for item in self.send("log", {"type": "performance"}):
-            event = json.loads(item["message"])["message"]
+        for entry in items(self.send("log", {"type": "performance"})):
+            event = mapping(mapping(json.loads(string(mapping(entry)["message"])))["message"])
+            params = mapping(event["params"])
             if event["method"] == "Network.requestWillBeSent":
-                target = event["params"]["request"]["url"]
+                target = string(mapping(params["request"])["url"])
                 check(
                     target.startswith((self.origin + "/", self.callback + "/", "data:")),
                     "Unexpected request origin",
                 )
-            if event["method"] == "Network.responseReceived":
-                response = event["params"]["response"]
-                if event["params"]["type"] != "Document":
-                    check(response["status"] < 400, "Broken page resource")
+            if event["method"] == "Network.responseReceived" and params["type"] != "Document":
+                status = mapping(params["response"])["status"]
+                # Full Chrome probes the server root even when the page declares no icon.
+                if (
+                    params["type"] == "Other"
+                    and status == 404
+                    and mapping(params["response"])["url"]
+                    in (self.origin + "/favicon.ico", self.callback + "/favicon.ico")
+                ):
+                    continue
+                check(isinstance(status, (int, float)) and status < 400, "Broken page resource")
 
-    def audit(self, name):
+    def audit(self, name: str) -> None:
         self.logs()
         check(self.js("return document.querySelectorAll('h1').length===1"), "Heading")
+        check(
+            self.js("return devicePixelRatio===2 && Math.abs(outerWidth-innerWidth*2)<=1"),
+            "Chrome did not apply 200% zoom",
+        )
         check(self.js("return document.documentElement.scrollWidth<=innerWidth"), "Overflow")
         if name in self.audited:
             return
         self.audited.add(name)
-        self.cdp(
-            "Emulation.setDeviceMetricsOverride",
-            width=360,
-            height=420,
-            deviceScaleFactor=2,
-            mobile=False,
-        )
-        check(
-            self.js("return document.documentElement.scrollWidth<=innerWidth"),
-            "Overflow at double scale",
-        )
-        self.cdp("Emulation.clearDeviceMetricsOverride")
+        self.js("""
+            window.remaining=new Set([...document.querySelectorAll(
+              'a[href],button,input,textarea,select,[tabindex]')]
+              .filter(e=>e.getClientRects().length && !e.matches(':disabled') && e.tabIndex>=0))
+        """)
+        for _ in range(60):
+            if self.js("""
+                const e=document.activeElement, r=e.getBoundingClientRect();
+                if (r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth)
+                    remaining.delete(e);
+                return remaining.size===0
+            """):
+                break
+            self.key("\ue004")
+        else:
+            raise AssertionError(f"Controls unreachable at 200% zoom on {name}")
         score = lighthouse(self.debug)
         print(name, score, flush=True)
         check(score == "100", "Accessibility audit failed")
@@ -159,7 +237,10 @@ def lighthouse(debug: str) -> str:
     console.log(failures.length?failures.join(','):Math.round(lhr.categories.accessibility.score*100));
     await browser.disconnect();
     """
-    folder = Path(shutil.which("lighthouse")).resolve().parent
+    executable = shutil.which("lighthouse")
+    if not executable:
+        raise RuntimeError("Missing Lighthouse")
+    folder = Path(executable).resolve().parent
     result = subprocess.run(
         ["node", "--input-type=module", "-e", api, debug],
         cwd=folder.parent / "lighthouse",
@@ -189,6 +270,11 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
                 call(browser.url, method="DELETE")
         finally:
             process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise RuntimeError("ChromeDriver did not terminate") from None
 
 
 def tools(directory: Path) -> tuple[Path, Path]:
@@ -203,15 +289,19 @@ def tools(directory: Path) -> tuple[Path, Path]:
             ],
             check=True,
             stdout=subprocess.DEVNULL,
+            timeout=240,
         )
-        return next(p for p in directory.rglob(tool) if p.is_file())
+        for path in directory.rglob(tool):
+            if path.is_file() and os.access(path, os.X_OK):
+                return path
+        raise RuntimeError(f"Missing executable for {tool}")
 
-    return install("chrome-headless-shell"), install("chromedriver")
+    return install("chrome"), install("chromedriver")
 
 
-def authenticated(b: Browser):
+def authenticated(b: Browser) -> None:
     for _ in range(60):
-        if b.send("url").startswith(b.callback + "/?"):
+        if string(b.send("url")).startswith(b.callback + "/?"):
             break
         time.sleep(0.1)
     check(
@@ -219,12 +309,12 @@ def authenticated(b: Browser):
     )
 
 
-def password_login(b: Browser, user: str, password: str):
+def password_login(b: Browser, user: str, password: str) -> None:
     b.type("#username", user)
     b.type("#password", password + "\ue007")
 
 
-def flows(b: Browser, language: str, password: str):
+def flows(b: Browser, language: str, password: str) -> None:
     endpoint = f"{b.origin}/realms/{language}/protocol/openid-connect"
     auth = (
         endpoint
@@ -235,16 +325,23 @@ def flows(b: Browser, language: str, password: str):
     )
     logout = endpoint + "/logout?client_id=demo&post_logout_redirect_uri=" + b.callback + "/"
 
-    def end():
+    def end() -> None:
         authenticated(b)
         b.visit(auth + "&prompt=none")
         authenticated(b)
         b.visit(logout)
         b.wait("#kc-logout")
         b.audit("logout")
-        b.click("#kc-logout")
+        b.activate("#kc-logout")
+        for _ in range(80):
+            if string(b.send("url")).startswith(b.callback + "/"):
+                break
+            time.sleep(0.1)
+        check(
+            b.js("return document.body.innerText.trim()") == "signed out", "Logout did not return"
+        )
         b.visit(auth + "&prompt=none")
-        check("login_required" in b.send("url"), "Session survived logout")
+        check("login_required" in string(b.send("url")), "Session survived logout")
         b.visit(auth)
         b.wait("#username")
 
@@ -255,7 +352,9 @@ def flows(b: Browser, language: str, password: str):
     )
     b.visit(auth)
     b.wait("#password")
-    check(b.js("return document.documentElement.lang").startswith(language), "Wrong language")
+    check(
+        string(b.js("return document.documentElement.lang")).startswith(language), "Wrong language"
+    )
     check(b.js("return document.querySelectorAll('footer a').length") == 2, "Legal links")
     check(not b.js("return !!document.querySelector('#rememberMe,#kc-registration')"), "Features")
     b.audit("login")
@@ -264,37 +363,34 @@ def flows(b: Browser, language: str, password: str):
         b.js("return document.querySelector('.intro p').textContent") == expected + "OpenBao",
         "Destination message",
     )
-    b.js("""
-        const select = document.querySelector('#language');
-        select.selectedIndex = 1 - select.selectedIndex;
-        select.dispatchEvent(new Event('change'));
-    """)
     other = "de" if language == "en" else "en"
-    b.wait(f'html[lang^="{other}"]')
-    b.visit(auth)
     colors = []
     for scheme in ("light", "dark"):
         b.cdp(
             "Emulation.setEmulatedMedia",
             features=[{"name": "prefers-color-scheme", "value": scheme}],
         )
+        for target in (other, language):
+            b.focus("#language")
+            first = b.js("return document.querySelector('#language').selectedIndex===0")
+            b.key("\ue015" if first else "\ue013")
+            b.wait(f'html[lang^="{target}"] .flag[data-language^="{target}"][aria-hidden=true]')
         colors.append(b.js("return getComputedStyle(document.body).backgroundColor"))
     check(colors[0] != colors[1], "Did not follow device")
-    b.js("document.querySelector('#username').focus()")
     b.type("#username", "\ue004")
     check(b.js("return document.activeElement.id") == "password", "Password tab order")
-    b.click("[data-password-toggle]")
+    b.activate("[data-password-toggle]")
     check(b.js("return document.querySelector('#password').type") == "text", "Reveal password")
-    b.click("[data-password-toggle]")
-    b.click("#appearance")
+    b.activate("[data-password-toggle]")
+    b.activate("#appearance")
     b.visit(auth)
     check(b.js("return document.documentElement.dataset.mode") == "light", "Saved appearance")
-    b.click("#appearance")
-    b.click("#appearance")
+    b.activate("#appearance")
+    b.activate("#appearance")
     password_login(b, "demo", secrets.token_urlsafe())
     b.wait("#input-error")
     b.audit("wrong password")
-    check("session_code=" not in b.send("url"), "One-time code left in browser history")
+    check("session_code=" not in string(b.send("url")), "One-time code left in browser history")
     check(
         b.js("return document.querySelector('#password').ariaInvalid") == "true",
         "Missing password error state",
@@ -306,10 +402,10 @@ def flows(b: Browser, language: str, password: str):
     password_login(b, "otp", password)
     b.wait("#totp")
     b.audit("setup")
-    secret = b.js("return document.querySelector('[name=totpSecret]').value")
+    secret = string(b.js("return document.querySelector('[name=totpSecret]').value"))
     b.type("#userLabel", "Demo")
     b.type("#totp", otp(secret, time.time()))
-    b.click("#saveTOTPBtn")
+    b.activate("#saveTOTPBtn")
     end()
     password_login(b, "otp", password)
     b.wait("#otp")
@@ -331,7 +427,7 @@ def flows(b: Browser, language: str, password: str):
         "automaticPresenceSimulation": True,
     }
     device = b.cdp("WebAuthn.addVirtualAuthenticator", options=options)
-    b.click("#registerWebAuthn")
+    b.activate("#registerWebAuthn")
     for _ in range(60):
         try:
             b.send("alert/accept", {})
@@ -339,7 +435,7 @@ def flows(b: Browser, language: str, password: str):
         except RuntimeError:
             time.sleep(0.1)
     authenticated(b)
-    credentials = b.cdp("WebAuthn.getCredentials", **device)["credentials"]
+    credentials = items(b.cdp("WebAuthn.getCredentials", **device)["credentials"])
     check(len(credentials) == 1, "No discoverable passkey")
     b.cdp("WebAuthn.disable")
     end()
@@ -347,7 +443,7 @@ def flows(b: Browser, language: str, password: str):
     b.cdp("WebAuthn.enable")
     device = b.cdp("WebAuthn.addVirtualAuthenticator", options=options)
     b.cdp("WebAuthn.addCredential", **device, credential=credentials[0])
-    b.click("#authenticateWebAuthnButton")
+    b.activate("#authenticateWebAuthnButton")
     authenticated(b)
     b.cdp("WebAuthn.disable")
     end()
@@ -355,7 +451,7 @@ def flows(b: Browser, language: str, password: str):
     password_login(b, "profile", password)
     b.wait("#kc-update-profile-form")
     b.audit("profile")
-    b.click("#kc-update-profile-form [type=submit]")
+    b.activate("#kc-update-profile-form [type=submit]")
     end()
     password_login(b, "change", password)
     b.wait("#password-new")
@@ -369,10 +465,16 @@ def flows(b: Browser, language: str, password: str):
     b.audit("error")
 
 
-def separate(b: Browser, password: str):
+def separate(b: Browser, password: str) -> None:
     auth = b.origin + "/realms/split/protocol/openid-connect/auth?client_id=demo&response_type=code"
     b.visit(auth + "&redirect_uri=" + b.callback + "/")
     b.wait("#username")
+    for scheme in ("light", "dark"):
+        b.cdp(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-color-scheme", "value": scheme}],
+        )
+        check(not b.js("return !!document.querySelector('.locale')"), "Unexpected locale switch")
     b.audit("username")
     check(b.js("return !!document.querySelector('#rememberMe')"), "Missing option")
     check(not b.js("return !!document.querySelector('#language,.intro p,#password')"), "Fallback")
@@ -381,15 +483,15 @@ def separate(b: Browser, password: str):
     b.wait("#password")
     b.audit("password")
     b.js("document.querySelector('#kc-form-login').action=arguments[0]", old)
-    b.click("#kc-login")
+    b.activate("#kc-login")
     b.wait("#loginContinueLink")
     b.audit("expired")
-    b.click("#loginContinueLink")
+    b.activate("#loginContinueLink")
     b.wait("#password")
     b.type("#password", password + "\ue007")
     authenticated(b)
     b.visit(b.origin + "/realms/split/protocol/openid-connect/logout?client_id=demo")
-    b.click("#kc-logout")
+    b.activate("#kc-logout")
     b.wait("#kc-info-message")
     b.audit("info")
     for realm_name, selector in [
@@ -398,13 +500,31 @@ def separate(b: Browser, password: str):
     ]:
         b.visit(auth.replace("/split/", f"/{realm_name}/") + "&redirect_uri=" + b.callback + "/")
         if realm_name == "choice":
-            b.click("#try-another-way")
+            b.activate("#try-another-way")
         b.wait(selector)
         b.audit(realm_name)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     argparse.ArgumentParser().parse_args(argv)
+    try:
+        run()
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        AssertionError,
+        KeyError,
+        subprocess.SubprocessError,
+    ) as exc:
+        print(f"Browser check failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def run() -> None:
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", os.environ.get("CHROME_VERSION", "")):
+        raise ValueError("Invalid Chrome version")
     password = secrets.token_urlsafe()
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -419,6 +539,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 binary, executable = tools(directory)
                 for language in ("en", "de", "split"):
                     with driver(binary, executable, origin, callback) as b:
+                        b.zoom()
                         if language == "split":
                             separate(b, password)
                         else:
@@ -447,7 +568,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                     page.logs()
         finally:
             http.shutdown()
-    return 0
 
 
 if __name__ == "__main__":

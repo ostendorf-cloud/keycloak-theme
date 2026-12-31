@@ -47,13 +47,7 @@ header button, .locale {
   padding: 0;
 }
 .locale select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
-:lang(de) .locale span {
-  width: 20px;
-  height: 14px;
-  border-radius: 2px;
-  font-size: 0;
-  background: linear-gradient(black 33%, #d00 33% 67%, #ffce00 67%);
-}
+.locale .flag { width: 20px; height: 14px; border-radius: 2px; stroke: none }
 svg {
   width: 18px;
   height: 18px;

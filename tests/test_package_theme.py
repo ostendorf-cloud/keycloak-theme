@@ -12,7 +12,7 @@ LOGIN = "theme/keycloak-theme/login/"
 
 
 class PackageTest(unittest.TestCase):
-    def test_archive(self):
+    def test_archive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             first, second = Path(tmp) / "one.jar", Path(tmp) / "two.jar"
             package(ROOT, first)
@@ -43,8 +43,8 @@ class PackageTest(unittest.TestCase):
                             jar.read(info).decode(), r"<script(?![^>]*src=)| on\w+="
                         )
 
-    def test_locales(self):
-        def keys(lang):
+    def test_locales(self) -> None:
+        def keys(lang: str) -> set[str]:
             lines = (ROOT / LOGIN / f"messages/messages_{lang}.properties").read_text().splitlines()
             return {line.split("=")[0] for line in lines if line and not line.startswith("#")}
 
