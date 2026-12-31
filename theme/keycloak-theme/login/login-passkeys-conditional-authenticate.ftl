@@ -81,7 +81,7 @@
                                         class="${properties.kcInputClass!}" name="username"
                                         value="${(login.username!'')}"
                                         autocomplete="username webauthn"
-                                        type="text" autofocus autocomplete="off"
+                                        type="text" autofocus
                                         dir="ltr"/>
                                     <#if messagesPerField.existsError('username')>
                                         <span id="input-error-username" class="${properties.kcInputErrorMessageClass!}" aria-live="polite">

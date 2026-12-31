@@ -18,6 +18,16 @@ document.addEventListener("submit", event => {
   if (button && ["login", "confirmLogout"].includes(button.name)) button.disabled = true;
 });
 
+// Replace the submitted action with its resumable GET URL, without the one-time code.
+if (new URL(location.href).searchParams.has("session_code")) {
+  const action = document.querySelector("main form[method=post][action]");
+  const resume = new URL(action?.action || location.href);
+  if (resume.origin === location.origin && resume.pathname.includes("/login-actions/")) {
+    resume.searchParams.delete("session_code");
+    history.replaceState({}, "", resume);
+  }
+}
+
 const config = document.querySelector("#credential");
 if (config) {
   const input = { ...config.dataset };

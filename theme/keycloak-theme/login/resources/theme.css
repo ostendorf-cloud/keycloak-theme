@@ -122,7 +122,7 @@ footer a { text-decoration: none }
 a:hover { text-decoration: underline }
 :focus-visible, .locale:focus-within { outline: 2px solid light-dark(#205dc3, #91bfff); outline-offset: 2px }
 .error, [role=alert].error { color: light-dark(#ac1631, #ff9aab) }
-#webauth, #authn_select, [hidden], .field:not(:has(input, a, button, select, textarea, label, .error)):empty,
+#webauth, #authn_select, [hidden], .field:empty,
 #kc-form-options:empty, .field:has(#kc-form-options):not(:has(input, a)) { display: none }
 @media (max-width: 700px) { body { padding: 20px } }
 main img { max-width: 100%; height: auto }
@@ -133,7 +133,7 @@ main img { max-width: 100%; height: auto }
   margin-block: 10px;
 }
 #kc-select-credential-form button { padding: 12px; text-align: start }
-#kc-logout-confirm h1, hr { display: none }
+hr { display: none }
 @media (max-width: 340px) {
   header { inset-inline: 12px }
   strong { font-size: 13px }

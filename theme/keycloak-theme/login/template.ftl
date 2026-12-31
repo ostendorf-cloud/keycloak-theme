@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="${url.resourcesPath}/theme.css">
   <script type="module" src="${url.resourcesPath}/js/page.js"></script>
   <#list scripts![] as script><script src="${script}"></script></#list>
-</head>
+<#-- Omit the optional end tag. BrowserHistoryHelper injects an inline script there. -->
 <body data-common="${url.resourcesCommonPath}" data-poll="${url.ssoLoginInOtherTabsUrl}"
       <#if authenticationSession??>data-session="${authenticationSession.authSessionIdHash}"</#if>>
 <header>

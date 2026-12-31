@@ -15,7 +15,7 @@
                     <div class="${properties.kcInputGroup!}" dir="ltr">
                         <input type="password" id="password-new" name="password-new" class="${properties.kcInputClass!}"
                                autofocus autocomplete="new-password"
-                               <#if messagesPerField.existsError('password','password-confirm')>aria-invalid="true" aria-describedby="input-error-password"</#if>
+                               <#if messagesPerField.existsError('password')>aria-invalid="true" aria-describedby="input-error-password"</#if>
                         />
                         <button class="${properties.kcFormPasswordVisibilityButtonClass!}" type="button" aria-label="${msg('showPassword')}"
                                 aria-controls="password-new"  data-password-toggle
