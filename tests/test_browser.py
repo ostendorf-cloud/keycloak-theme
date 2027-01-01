@@ -4,13 +4,32 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import browser  # noqa: E402
 
 
 class BrowserTest(unittest.TestCase):
+    def test_passkey_focus_before_virtual_device(self) -> None:
+        page = Mock(spec=browser.Browser)
+        page.cdp.side_effect = [{}, {"authenticatorId": "device"}, {}]
+        page.js.return_value = True
+        browser.sign_in_with_passkey(page, {}, {})
+        self.assertEqual(page.method_calls[0], call.focus("#authenticateWebAuthnButton"))
+        page.cdp.assert_called_with(
+            "WebAuthn.addCredential", authenticatorId="device", credential={}
+        )
+        page.key.assert_called_once_with("\ue007")
+
+    def test_passkey_does_not_submit_after_focus_loss(self) -> None:
+        page = Mock(spec=browser.Browser)
+        page.cdp.return_value = {}
+        page.js.return_value = False
+        with self.assertRaisesRegex(AssertionError, "Lost passkey focus"):
+            browser.sign_in_with_passkey(page, {}, {})
+        page.key.assert_not_called()
+
     def test_code_rollover(self) -> None:
         self.assertEqual(browser.otp("12345678901234567890", 59), "287082")
         self.assertNotEqual(browser.otp("demo", 59), browser.otp("demo", 60))

@@ -314,6 +314,19 @@ def password_login(b: Browser, user: str, password: str) -> None:
     b.type("#password", password + "\ue007")
 
 
+def sign_in_with_passkey(b: Browser, options: dict[str, object], credential: object) -> None:
+    # Finish tabbing before the virtual device can trigger conditional autofill.
+    selector = "#authenticateWebAuthnButton"
+    b.focus(selector)
+    b.cdp("WebAuthn.enable")
+    device = b.cdp("WebAuthn.addVirtualAuthenticator", options=options)
+    b.cdp("WebAuthn.addCredential", **device, credential=credential)
+    check(
+        b.js("return document.activeElement.matches(arguments[0])", selector), "Lost passkey focus"
+    )
+    b.key("\ue007")
+
+
 def flows(b: Browser, language: str, password: str) -> None:
     endpoint = f"{b.origin}/realms/{language}/protocol/openid-connect"
     auth = (
@@ -418,7 +431,7 @@ def flows(b: Browser, language: str, password: str) -> None:
     b.wait("#registerWebAuthn")
     b.audit("register")
     b.cdp("WebAuthn.enable")
-    options = {
+    options: dict[str, object] = {
         "protocol": "ctap2",
         "transport": "internal",
         "hasResidentKey": True,
@@ -439,11 +452,7 @@ def flows(b: Browser, language: str, password: str) -> None:
     check(len(credentials) == 1, "No discoverable passkey")
     b.cdp("WebAuthn.disable")
     end()
-    # Restoring the virtual device after navigation keeps it independent of the renderer.
-    b.cdp("WebAuthn.enable")
-    device = b.cdp("WebAuthn.addVirtualAuthenticator", options=options)
-    b.cdp("WebAuthn.addCredential", **device, credential=credentials[0])
-    b.activate("#authenticateWebAuthnButton")
+    sign_in_with_passkey(b, options, credentials[0])
     authenticated(b)
     b.cdp("WebAuthn.disable")
     end()
