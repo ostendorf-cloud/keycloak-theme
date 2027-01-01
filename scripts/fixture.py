@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -20,7 +21,7 @@ ACTIONS = {
 }
 
 
-def realm(name: str, password: str, callback: str) -> dict[str, object]:
+def realm(name: str, callback: str) -> dict[str, object]:
     split = name == "split"
     config: dict[str, object] = {
         "realm": name,
@@ -58,7 +59,7 @@ def realm(name: str, password: str, callback: str) -> dict[str, object]:
                 "emailVerified": True,
                 "firstName": "Demo",
                 "lastName": "Test",
-                "credentials": [{"type": "password", "value": password}],
+                "credentials": [{"type": "password", "value": "${THEME_TEST_PASSWORD}"}],
                 "requiredActions": actions,
             }
             for user, actions in ACTIONS.items()
@@ -137,11 +138,11 @@ def ready(
     raise TimeoutError("Service did not become ready")
 
 
-def imports(directory: Path, password: str, callback: str) -> None:
+def imports(directory: Path, callback: str) -> None:
     directory.mkdir(exist_ok=True)
     for name in ("en", "de", "choice", "security", "split"):
         path = directory / f"{name}-realm.json"
-        path.write_text(json.dumps(realm(name, password, callback)), encoding="utf-8")
+        path.write_text(json.dumps(realm(name, callback)), encoding="utf-8")
         path.chmod(0o644)
 
 
@@ -161,6 +162,8 @@ def launch(
         f"{jar}:/opt/keycloak/providers/keycloak-theme.jar:ro",
         "-v",
         f"{fixtures}:/opt/keycloak/data/import:ro",
+        "-e",
+        "THEME_TEST_PASSWORD",
         "-e",
         f"IMPRINT_URL={imprint}",
         "-e",
@@ -182,13 +185,14 @@ def server(
 ) -> Iterator[str]:
     name = "theme-" + secrets.token_hex(6)
     fixtures = directory / "import"
-    imports(fixtures, password, callback)
+    imports(fixtures, callback)
     jar = directory / "keycloak-theme.jar"
     jar.chmod(0o644)
     try:
         subprocess.run(
             launch(engine, name, jar, fixtures, imprint, privacy),
             check=True,
+            env={**os.environ, "THEME_TEST_PASSWORD": password},
             timeout=300,
             stdout=subprocess.DEVNULL,
         )

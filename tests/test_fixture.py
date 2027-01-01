@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,15 @@ import fixture  # noqa: E402
 
 
 class FixtureTest(unittest.TestCase):
+    def test_import_uses_environment_placeholder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            fixture.imports(directory, "http://localhost")
+            for name in ("en", "de", "split", "choice", "security"):
+                config = json.loads((directory / f"{name}-realm.json").read_text(encoding="utf-8"))
+                for user in config["users"]:
+                    self.assertEqual(user["credentials"][0]["value"], "${THEME_TEST_PASSWORD}")
+
     def test_timeout(self) -> None:
         sleep = Mock()
         with self.assertRaises(TimeoutError):
@@ -40,6 +50,7 @@ class FixtureTest(unittest.TestCase):
             with fixture.server(root, "test", "http://localhost"):
                 self.fail()
         launch, cleanup = run.call_args_list
+        self.assertEqual(launch.kwargs["env"]["THEME_TEST_PASSWORD"], "test")
         name = launch.args[0][5]
         self.assertEqual(
             launch.args[0],
@@ -56,6 +67,8 @@ class FixtureTest(unittest.TestCase):
                 f"{root}/keycloak-theme.jar:/opt/keycloak/providers/keycloak-theme.jar:ro",
                 "-v",
                 f"{root}/import:/opt/keycloak/data/import:ro",
+                "-e",
+                "THEME_TEST_PASSWORD",
                 "-e",
                 "IMPRINT_URL=https://example.org/legal",
                 "-e",
