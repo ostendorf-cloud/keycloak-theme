@@ -23,6 +23,10 @@ from urllib.request import Request, urlopen
 from fixture import ready, server
 from package_theme import package
 
+ROOT = Path(__file__).resolve().parents[1]
+# The browser job grants user namespaces to the Chrome executable at this path.
+BROWSERS = ROOT / ".tmp" / "browsers"
+
 
 def check(value: object, description: str) -> None:
     if not value:
@@ -85,7 +89,6 @@ class Browser:
             "args": [
                 "--headless=new",
                 "--window-size=1440,900",
-                "--no-sandbox",
                 "--disable-dev-shm-usage",
             ],
         }
@@ -122,9 +125,27 @@ class Browser:
             time.sleep(0.1)
         raise AssertionError(f"Missing {selector}")
 
+    def verify_sandbox(self) -> None:
+        self.visit("chrome://sandbox")
+        self.wait("#sandbox-status tr")
+        status = mapping(
+            self.js("""
+                return Object.fromEntries([...document.querySelectorAll('#sandbox-status tr')]
+                    .map(row => [...row.cells].map(cell => cell.innerText.trim())))
+            """)
+        )
+        check(status.get("Layer 1 Sandbox") == "Namespace", "Missing Chrome namespace sandbox")
+        check(status.get("PID namespaces") == "Yes", "Missing Chrome PID namespaces")
+        check(status.get("Seccomp-BPF sandbox") == "Yes", "Missing Chrome seccomp-BPF sandbox")
+        print("Chrome sandbox active with PID namespaces and seccomp-BPF", flush=True)
+        self.clear_internal_logs()
+
     def zoom(self) -> None:
         self.visit("chrome://settings/appearance")
         self.js("chrome.settingsPrivate.setDefaultZoom(2)")
+        self.clear_internal_logs()
+
+    def clear_internal_logs(self) -> None:
         self.visit("about:blank")
         for log in ("browser", "performance"):
             self.send("log", {"type": log})
@@ -258,13 +279,27 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     endpoint = f"http://127.0.0.1:{port}"
-    with subprocess.Popen(
-        [executable, f"--port={port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    ) as process:
+    with (
+        tempfile.TemporaryFile() as logs,
+        subprocess.Popen(
+            [executable, f"--port={port}", "--enable-chrome-logs"],
+            stdout=subprocess.DEVNULL,
+            stderr=logs,
+        ) as process,
+    ):
         try:
             ready(endpoint + "/status", 10)
-            browser = Browser(endpoint, binary, origin, callback)
             try:
+                browser = Browser(endpoint, binary, origin, callback)
+            except RuntimeError as exc:
+                logs.seek(0)
+                startup = logs.read(65536).lower()
+                for reason in ("No usable sandbox!", "Failed to move to new namespace"):
+                    if reason.lower().encode() in startup:
+                        raise RuntimeError(f"{exc}. Chrome: {reason}") from None
+                raise
+            try:
+                browser.verify_sandbox()
                 yield browser
             finally:
                 call(browser.url, method="DELETE")
@@ -278,12 +313,15 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
 
 
 def tools(directory: Path) -> tuple[Path, Path]:
+    version = os.environ["CHROME_VERSION"]
+
     def install(tool: str) -> Path:
+        path = directory / tool / f"linux-{version}" / f"{tool}-linux64" / tool
         subprocess.run(
             [
                 "browsers",
                 "install",
-                f"{tool}@{os.environ['CHROME_VERSION']}",
+                f"{tool}@{version}",
                 "--path",
                 str(directory),
             ],
@@ -291,10 +329,15 @@ def tools(directory: Path) -> tuple[Path, Path]:
             stdout=subprocess.DEVNULL,
             timeout=240,
         )
-        for path in directory.rglob(tool):
-            if path.is_file() and os.access(path, os.X_OK):
-                return path
-        raise RuntimeError(f"Missing executable for {tool}")
+        if not (path.is_file() and os.access(path, os.X_OK)):
+            raise RuntimeError(f"Missing executable for {tool}")
+        output = subprocess.run(
+            [path, "--version"], check=True, capture_output=True, text=True, timeout=10
+        ).stdout
+        if version not in output.split():
+            raise RuntimeError(f"Expected {tool} {version}, got {output.strip()}")
+        print(f"{tool} {version}", flush=True)
+        return path
 
     return install("chrome"), install("chromedriver")
 
@@ -532,6 +575,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run() -> None:
+    if os.geteuid() == 0:
+        raise RuntimeError("Run Chrome as a non-root user")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", os.environ.get("CHROME_VERSION", "")):
         raise ValueError("Invalid Chrome version")
     password = secrets.token_urlsafe()
@@ -540,12 +585,12 @@ def run() -> None:
         ThreadingHTTPServer(("127.0.0.1", 0), Client) as http,
     ):
         directory = Path(tmp)
-        package(Path(__file__).resolve().parents[1], directory / "keycloak-theme.jar")
+        package(ROOT, directory / "keycloak-theme.jar")
         callback = f"http://localhost:{http.server_port}"
         threading.Thread(target=http.serve_forever, daemon=True).start()
         try:
             with server(directory, password, callback) as origin:
-                binary, executable = tools(directory)
+                binary, executable = tools(BROWSERS)
                 for language in ("en", "de", "split"):
                     with driver(binary, executable, origin, callback) as b:
                         b.zoom()

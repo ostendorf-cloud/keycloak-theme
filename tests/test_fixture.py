@@ -12,6 +12,13 @@ import fixture  # noqa: E402
 
 
 class FixtureTest(unittest.TestCase):
+    def test_readme_install_version_matches_image(self) -> None:
+        readme = Path(__file__).resolve().parents[1] / "README.md"
+        version = fixture.IMAGE.rsplit(":", 1)[1]
+        self.assertIn(
+            f"## 📦 Install on Keycloak {version}", readme.read_text(encoding="utf-8").splitlines()
+        )
+
     def test_import_uses_environment_placeholder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
