@@ -34,7 +34,7 @@ The rules are the skills `commit` and `pull-request`: Conventional Commit, signe
 
 ## Theme development
 
-Use Linux amd64 with the shared libraries for Chrome, Docker with Buildx and a running daemon. Allow the initial tool, browser and container downloads. The browser check needs free loopback ports. It runs Chrome for Testing in headless mode and ChromeDriver at the version in `mise.toml` against an isolated Keycloak container. Lighthouse inspects each active page without replaying form submissions.
+Use Linux amd64 with the shared libraries for Chrome, Docker with Buildx and a running daemon. Allow the initial tool, browser and container downloads. Run `task check:browser` as a non-root user with free loopback ports. The host must allow Chrome to create user and PID namespaces and apply seccomp-BPF filters. Each session checks `chrome://sandbox` before opening the theme. It runs Chrome for Testing in headless mode and ChromeDriver at the version in `mise.toml` against an isolated Keycloak container. Lighthouse inspects each active page without replaying form submissions.
 
 - `task build` needs only the pinned Python. It writes `dist/keycloak-theme.jar`.
 - `task image` builds `keycloak-theme:local` without pushing.

@@ -85,7 +85,6 @@ class Browser:
             "args": [
                 "--headless=new",
                 "--window-size=1440,900",
-                "--no-sandbox",
                 "--disable-dev-shm-usage",
             ],
         }
@@ -122,9 +121,27 @@ class Browser:
             time.sleep(0.1)
         raise AssertionError(f"Missing {selector}")
 
+    def verify_sandbox(self) -> None:
+        self.visit("chrome://sandbox")
+        self.wait("#sandbox-status tr")
+        status = mapping(
+            self.js("""
+                return Object.fromEntries([...document.querySelectorAll('#sandbox-status tr')]
+                    .map(row => [...row.cells].map(cell => cell.innerText.trim())))
+            """)
+        )
+        check(status.get("Layer 1 Sandbox") == "Namespace", "Missing Chrome namespace sandbox")
+        check(status.get("PID namespaces") == "Yes", "Missing Chrome PID namespaces")
+        check(status.get("Seccomp-BPF sandbox") == "Yes", "Missing Chrome seccomp-BPF sandbox")
+        print("Chrome sandbox active with PID namespaces and seccomp-BPF", flush=True)
+        self.clear_internal_logs()
+
     def zoom(self) -> None:
         self.visit("chrome://settings/appearance")
         self.js("chrome.settingsPrivate.setDefaultZoom(2)")
+        self.clear_internal_logs()
+
+    def clear_internal_logs(self) -> None:
         self.visit("about:blank")
         for log in ("browser", "performance"):
             self.send("log", {"type": log})
@@ -265,6 +282,7 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
             ready(endpoint + "/status", 10)
             browser = Browser(endpoint, binary, origin, callback)
             try:
+                browser.verify_sandbox()
                 yield browser
             finally:
                 call(browser.url, method="DELETE")
@@ -278,12 +296,14 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
 
 
 def tools(directory: Path) -> tuple[Path, Path]:
+    version = os.environ["CHROME_VERSION"]
+
     def install(tool: str) -> Path:
         subprocess.run(
             [
                 "browsers",
                 "install",
-                f"{tool}@{os.environ['CHROME_VERSION']}",
+                f"{tool}@{version}",
                 "--path",
                 str(directory),
             ],
@@ -293,6 +313,12 @@ def tools(directory: Path) -> tuple[Path, Path]:
         )
         for path in directory.rglob(tool):
             if path.is_file() and os.access(path, os.X_OK):
+                output = subprocess.run(
+                    [path, "--version"], check=True, capture_output=True, text=True, timeout=10
+                ).stdout
+                if version not in output.split():
+                    raise RuntimeError(f"Expected {tool} {version}, got {output.strip()}")
+                print(f"{tool} {version}", flush=True)
                 return path
         raise RuntimeError(f"Missing executable for {tool}")
 
@@ -532,6 +558,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run() -> None:
+    if os.geteuid() == 0:
+        raise RuntimeError("Run Chrome as a non-root user")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", os.environ.get("CHROME_VERSION", "")):
         raise ValueError("Invalid Chrome version")
     password = secrets.token_urlsafe()
