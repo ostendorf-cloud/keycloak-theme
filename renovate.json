@@ -1,11 +1,29 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>ostendorf-cloud/skills//renovate/default"],
+  "extends": [
+    "github>ostendorf-cloud/skills//renovate/default"
+  ],
   "packageRules": [
     {
-      "matchManagers": ["mise"],
-      "matchPackageNames": ["ostendorf-cloud/scripts"],
+      "matchManagers": [
+        "mise"
+      ],
+      "matchPackageNames": [
+        "ostendorf-cloud/scripts"
+      ],
       "automerge": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts\\/fixture\\.py$/"
+      ],
+      "matchStrings": [
+        "IMAGE = \"(?<depName>quay.io/keycloak/keycloak):(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "docker"
     }
   ]
 }

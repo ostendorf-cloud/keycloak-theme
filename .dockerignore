@@ -1,0 +1,5 @@
+*
+!scripts/package_theme.py
+!META-INF/keycloak-themes.json
+!theme/keycloak-theme/login/**
+**/.env*

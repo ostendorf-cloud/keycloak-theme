@@ -51,5 +51,23 @@
     "**/*.yaml",
     "**/*.yml",
     "**/*.json"
+  ],
+  "theme": [
+    "META-INF/**",
+    "theme/**",
+    "build/**",
+    ".dockerignore",
+    "scripts/**",
+    "tests/**",
+    ".mise/**"
+  ],
+  "browser": [
+    "META-INF/**",
+    "theme/**",
+    "build/**",
+    ".dockerignore",
+    "scripts/**",
+    "tests/**",
+    ".mise/**"
   ]
 }

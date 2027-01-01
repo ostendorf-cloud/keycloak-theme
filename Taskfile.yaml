@@ -13,6 +13,8 @@ tasks:
   check:
     desc: Every check, in parallel
     deps:
+      - check:theme
+      - check:browser
       - check:actions-lint
       - check:agents-md
       - check:commit-signatures
@@ -119,3 +121,27 @@ tasks:
     desc: Render the managed region of the .gitignore again
     cmds:
       - gitignore-sync sync
+
+  build:
+    desc: Build dist/keycloak-theme.jar
+    cmds:
+      - python scripts/package_theme.py
+
+  image:
+    desc: Build the local image without publishing it
+    cmds:
+      - |
+        revision=$(git rev-parse HEAD)
+        docker buildx build --build-arg "REVISION=$revision" --load -t keycloak-theme:local -f build/keycloak-theme/Containerfile .
+        test "$(docker image inspect keycloak-theme:local --format '{{"{{"}}index .Config.Labels "org.opencontainers.image.revision"{{"}}"}}')" = "$revision"
+
+  check:theme:
+    desc: Check the theme archive and the only file in the image
+    cmds:
+      - python -m unittest discover -s tests -p test_package_theme.py
+      - python scripts/check_image.py
+
+  check:browser:
+    desc: Test the JAR in a disposable Keycloak server with Chrome and Lighthouse
+    cmds:
+      - python scripts/browser.py
