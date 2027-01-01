@@ -275,4 +275,18 @@ jobs:
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: --locked
+      # Ubuntu denies user namespaces to downloaded browsers. Only the pinned Chrome gets them.
+      - name: Allow the Chrome sandbox on this temporary runner
+        if: ${{ runner.environment == 'github-hosted' }}
+        run: |
+          sudo apparmor_parser --replace <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile chrome-for-testing "$GITHUB_WORKSPACE/.tmp/browsers/chrome/linux-${CHROME_VERSION:?}/chrome-linux64/chrome" flags=(unconfined) {
+            userns,
+          }
+          EOF
       - run: task check:browser
+      - name: Show AppArmor messages of the kernel
+        if: ${{ failure() && runner.environment == 'github-hosted' }}
+        run: sudo dmesg | grep -i apparmor | tail -n 50

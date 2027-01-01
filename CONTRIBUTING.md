@@ -36,6 +36,8 @@ The rules are the skills `commit` and `pull-request`: Conventional Commit, signe
 
 Use Linux amd64 with the shared libraries for Chrome, Docker with Buildx and a running daemon. Allow the initial tool, browser and container downloads. Run `task check:browser` as a non-root user with free loopback ports. The host must allow Chrome to create user and PID namespaces and apply seccomp-BPF filters. Each session checks `chrome://sandbox` before opening the theme. It runs Chrome for Testing in headless mode and ChromeDriver at the version in `mise.toml` against an isolated Keycloak container. Lighthouse inspects each active page without replaying form submissions.
 
+The check installs both programs under `.tmp/browsers`. Ubuntu denies user namespaces to downloaded browsers through AppArmor. The `browser` job loads a profile on its temporary GitHub runner that allows them only for the exact path of the pinned Chrome. On your own Ubuntu computer, load the same profile from `.github/workflows/check.yaml` with the absolute path of your checkout. Keep the sandbox and the restriction for other programs switched on.
+
 - `task build` needs only the pinned Python. It writes `dist/keycloak-theme.jar`.
 - `task image` builds `keycloak-theme:local` without pushing.
 - `task check:theme` checks the archive and compares the image contents with a fresh JAR.

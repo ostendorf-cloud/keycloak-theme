@@ -22,7 +22,9 @@ class BrowserTest(unittest.TestCase):
         ):
             directory = Path(tmp)
             for name in ("chrome", "chromedriver"):
-                (directory / name).touch(mode=0o700)
+                path = directory / name / f"linux-{version}" / f"{name}-linux64" / name
+                path.parent.mkdir(parents=True)
+                path.touch(mode=0o700)
             run.side_effect = [
                 Mock(),
                 Mock(stdout=f"Google Chrome for Testing {version}\n"),
@@ -35,6 +37,29 @@ class BrowserTest(unittest.TestCase):
                 [c.args[0][2] for c in run.call_args_list if c.args[0][0] == "browsers"],
                 [f"chrome@{version}", f"chromedriver@{version}"],
             )
+
+    def test_runner_profile_names_only_the_installed_chrome(self) -> None:
+        workflow = (browser.ROOT / ".github/workflows/check.yaml").read_text(encoding="utf-8")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict("os.environ", CHROME_VERSION="1.2.3.4"),
+            patch("browser.subprocess.run") as run,
+        ):
+            paths = [
+                Path(tmp, name, "linux-1.2.3.4", f"{name}-linux64", name)
+                for name in ("chrome", "chromedriver")
+            ]
+            for path in paths:
+                path.parent.mkdir(parents=True)
+                path.touch(mode=0o700)
+            run.return_value.stdout = "1.2.3.4"
+            chrome, _ = browser.tools(Path(tmp))
+            installed = browser.BROWSERS / chrome.relative_to(tmp)
+        expected = str(installed.relative_to(browser.ROOT)).replace(
+            "1.2.3.4", "${CHROME_VERSION:?}"
+        )
+        attachments = [line.split('"')[1] for line in workflow.splitlines() if "profile " in line]
+        self.assertEqual(attachments, ["$GITHUB_WORKSPACE/" + expected])
 
     def test_passkey_focus_before_virtual_device(self) -> None:
         page = Mock(spec=browser.Browser)

@@ -23,6 +23,10 @@ from urllib.request import Request, urlopen
 from fixture import ready, server
 from package_theme import package
 
+ROOT = Path(__file__).resolve().parents[1]
+# The browser job grants user namespaces to the Chrome executable at this path.
+BROWSERS = ROOT / ".tmp" / "browsers"
+
 
 def check(value: object, description: str) -> None:
     if not value:
@@ -312,6 +316,7 @@ def tools(directory: Path) -> tuple[Path, Path]:
     version = os.environ["CHROME_VERSION"]
 
     def install(tool: str) -> Path:
+        path = directory / tool / f"linux-{version}" / f"{tool}-linux64" / tool
         subprocess.run(
             [
                 "browsers",
@@ -324,16 +329,15 @@ def tools(directory: Path) -> tuple[Path, Path]:
             stdout=subprocess.DEVNULL,
             timeout=240,
         )
-        for path in directory.rglob(tool):
-            if path.is_file() and os.access(path, os.X_OK):
-                output = subprocess.run(
-                    [path, "--version"], check=True, capture_output=True, text=True, timeout=10
-                ).stdout
-                if version not in output.split():
-                    raise RuntimeError(f"Expected {tool} {version}, got {output.strip()}")
-                print(f"{tool} {version}", flush=True)
-                return path
-        raise RuntimeError(f"Missing executable for {tool}")
+        if not (path.is_file() and os.access(path, os.X_OK)):
+            raise RuntimeError(f"Missing executable for {tool}")
+        output = subprocess.run(
+            [path, "--version"], check=True, capture_output=True, text=True, timeout=10
+        ).stdout
+        if version not in output.split():
+            raise RuntimeError(f"Expected {tool} {version}, got {output.strip()}")
+        print(f"{tool} {version}", flush=True)
+        return path
 
     return install("chrome"), install("chromedriver")
 
@@ -581,12 +585,12 @@ def run() -> None:
         ThreadingHTTPServer(("127.0.0.1", 0), Client) as http,
     ):
         directory = Path(tmp)
-        package(Path(__file__).resolve().parents[1], directory / "keycloak-theme.jar")
+        package(ROOT, directory / "keycloak-theme.jar")
         callback = f"http://localhost:{http.server_port}"
         threading.Thread(target=http.serve_forever, daemon=True).start()
         try:
             with server(directory, password, callback) as origin:
-                binary, executable = tools(directory)
+                binary, executable = tools(BROWSERS)
                 for language in ("en", "de", "split"):
                     with driver(binary, executable, origin, callback) as b:
                         b.zoom()
