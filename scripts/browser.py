@@ -275,12 +275,25 @@ def driver(binary: Path, executable: Path, origin: str, callback: str) -> Iterat
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     endpoint = f"http://127.0.0.1:{port}"
-    with subprocess.Popen(
-        [executable, f"--port={port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    ) as process:
+    with (
+        tempfile.TemporaryFile() as logs,
+        subprocess.Popen(
+            [executable, f"--port={port}", "--enable-chrome-logs"],
+            stdout=subprocess.DEVNULL,
+            stderr=logs,
+        ) as process,
+    ):
         try:
             ready(endpoint + "/status", 10)
-            browser = Browser(endpoint, binary, origin, callback)
+            try:
+                browser = Browser(endpoint, binary, origin, callback)
+            except RuntimeError as exc:
+                logs.seek(0)
+                startup = logs.read(65536).lower()
+                for reason in ("No usable sandbox!", "Failed to move to new namespace"):
+                    if reason.lower().encode() in startup:
+                        raise RuntimeError(f"{exc}. Chrome: {reason}") from None
+                raise
             try:
                 browser.verify_sandbox()
                 yield browser

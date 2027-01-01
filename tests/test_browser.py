@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
 import subprocess
 import sys
@@ -108,6 +109,32 @@ class BrowserTest(unittest.TestCase):
                     request.call_args_list[0].args[0] + "/demo", method="DELETE"
                 )
                 process.return_value.__enter__.return_value.terminate.assert_called_once()
+
+    def test_session_failure_reports_only_known_sandbox_errors(self) -> None:
+        for message, expected in (
+            (b"No usable sandbox!", "No usable sandbox!"),
+            (b"Failed to move to new namespace: Operation not permitted", "namespace"),
+            (b"unknown error", "session not created"),
+        ):
+            with (
+                self.subTest(message=message),
+                patch("browser.subprocess.Popen") as process,
+                patch("browser.ready"),
+                patch(
+                    "browser.tempfile.TemporaryFile",
+                    return_value=io.BytesIO(message + b" private details"),
+                ) as logs,
+                patch("browser.Browser", side_effect=RuntimeError("WebDriver session not created")),
+                self.assertRaises(RuntimeError) as raised,
+                browser.driver(Path("browser"), Path("driver"), "", ""),
+            ):
+                self.fail()
+            self.assertIs(process.call_args.kwargs["stderr"], logs.return_value)
+            self.assertTrue(logs.return_value.closed)
+            self.assertIn("--enable-chrome-logs", process.call_args.args[0])
+            self.assertIn(expected, str(raised.exception))
+            self.assertNotIn("private details", str(raised.exception))
+            process.return_value.__enter__.return_value.terminate.assert_called_once()
 
     def test_driver_cleanup_on_timeout(self) -> None:
         with (
