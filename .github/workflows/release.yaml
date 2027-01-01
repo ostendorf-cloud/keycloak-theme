@@ -177,6 +177,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.source.outputs.tag }}
           DIGEST: ${{ needs.publish.outputs.digest }}
+          RELEASE_SHA: ${{ needs.source.outputs.sha }}
         run: |
           gh release download "$TAG" -p keycloak-theme.jar -D "$RUNNER_TEMP"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -189,4 +190,4 @@ jobs:
               jq -e '."linux/amd64" != null and ."linux/arm64" != null'
           done
           python scripts/check_image.py --asset "$RUNNER_TEMP/keycloak-theme.jar" \
-            --published "$image"
+            --published "$image" --release-sha "$RELEASE_SHA"

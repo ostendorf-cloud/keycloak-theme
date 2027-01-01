@@ -11,14 +11,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_image  # noqa: E402
 
 
+def write_image(path: Path) -> None:
+    with tarfile.open(path, "w") as archive:
+        item = tarfile.TarInfo("keycloak-theme.jar")
+        item.size = 3
+        archive.addfile(item, io.BytesIO(b"jar"))
+
+
 class ImageTest(unittest.TestCase):
     def test_rejects_replaced_or_extra_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "image.tar"
-            with tarfile.open(path, "w") as archive:
-                item = tarfile.TarInfo("keycloak-theme.jar")
-                item.size = 3
-                archive.addfile(item, io.BytesIO(b"jar"))
+            write_image(path)
             check_image.verify(path, b"jar")
             with self.assertRaises(ValueError):
                 check_image.verify(path, b"new")
@@ -81,3 +85,53 @@ class ImageTest(unittest.TestCase):
             inspect.return_value = "different"
             with self.assertRaisesRegex(ValueError, "revision"):
                 check_image.check_images(root, "abc", image, asset)
+
+    def test_release_retry_after_main_advances(self) -> None:
+        release = "a" * 40
+        checkout = "b" * 40
+        image = "ghcr.io/ostendorf-cloud/keycloak-theme@sha256:" + "c" * 64
+
+        def export(command: list[str], **_kwargs: object) -> None:
+            if command[1] == "buildx":
+                path = Path(command[-2].removeprefix("type=tar,dest="))
+                write_image(path)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("check_image.subprocess.run", side_effect=export),
+            patch("check_image.subprocess.check_output") as output,
+            patch("sys.stderr", new_callable=io.StringIO) as errors,
+        ):
+            asset = Path(tmp) / "asset"
+            asset.write_bytes(b"jar")
+            args = ["--published", image, "--asset", str(asset)]
+            labels = {"linux/amd64": release, "linux/arm64": release}
+
+            def revision(command: list[str], **_kwargs: object) -> str:
+                if command[0] == "git":
+                    return checkout
+                return labels[command[command.index("--platform") + 1]]
+
+            output.side_effect = revision
+            for mismatch in (None, "linux/amd64", "linux/arm64"):
+                with self.subTest(mismatch=mismatch):
+                    if mismatch:
+                        labels[mismatch] = checkout
+                    status = check_image.main([*args, "--release-sha", release])
+                    self.assertEqual(status, int(mismatch is not None))
+                    if mismatch:
+                        self.assertIn(mismatch, errors.getvalue())
+                        labels[mismatch] = release
+            output.reset_mock()
+            self.assertEqual(check_image.main(args), 1)
+            self.assertEqual(check_image.main([*args, "--release-sha", release[:7]]), 1)
+            output.assert_not_called()
+
+    def test_local_build_uses_checkout(self) -> None:
+        checkout = "b" * 40
+        with (
+            patch("check_image.subprocess.check_output", return_value=checkout + "\n"),
+            patch("check_image.check_images") as check,
+        ):
+            self.assertEqual(check_image.main([]), 0)
+            self.assertEqual(check.call_args.args[1:], (checkout, None, None))

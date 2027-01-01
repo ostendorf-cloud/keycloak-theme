@@ -83,7 +83,7 @@ def check_images(
                 timeout=30,
             )
             if label.strip() != revision:
-                raise ValueError(f"{platform} image revision differs from checkout")
+                raise ValueError(f"{platform} image revision differs from release")
         # Export without the runtime files Docker adds to a container.
         subprocess.run(
             export_command(engine, archive, revision, platform),
@@ -99,14 +99,22 @@ def check_images(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--published")
+    parser.add_argument("--release-sha")
     parser.add_argument("--asset", type=Path)
     args = parser.parse_args(argv)
     try:
-        revision = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True, timeout=10
-        ).strip()
-        if not re.fullmatch("[0-9a-f]{40}", revision):
-            raise ValueError("Invalid checkout revision")
+        if args.published is not None:
+            revision = args.release_sha
+            if not args.published or not revision or not re.fullmatch("[0-9a-f]{40}", revision):
+                raise ValueError("Provide a published image and a full release SHA")
+        else:
+            if args.release_sha is not None:
+                raise ValueError("--release-sha requires --published")
+            revision = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], text=True, timeout=10
+            ).strip()
+            if not re.fullmatch("[0-9a-f]{40}", revision):
+                raise ValueError("Invalid checkout revision")
         with tempfile.TemporaryDirectory() as tmp:
             check_images(Path(tmp), revision, args.published, args.asset)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
